@@ -7,6 +7,7 @@
 pub mod encoding;
 pub mod filtering;
 pub mod high_level;
+mod schema;
 pub mod signing;
 pub mod structs;
 
@@ -14,5 +15,6 @@ pub mod structs;
 pub use encoding::*;
 pub use filtering::*;
 pub use high_level::*;
+pub use schema::*;
 pub use signing::*;
 pub use structs::*;

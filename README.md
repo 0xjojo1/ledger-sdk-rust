@@ -38,11 +38,13 @@ ledger-sdk-transport-hid = "0.0.1"
 use ledger_sdk_eth_app::EthApp;
 use ledger_sdk_transport_hid::TransportNativeHID;
 use ledger_sdk_eth_app::types::BipPath;
+use hidapi::HidApi;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Create HID transport
-    let transport = TransportNativeHID::new()?;
+    let hidapi = HidApi::new()?;
+    let transport = TransportNativeHID::new(&hidapi)?;
 
     // Create Ethereum app instance
     let eth_app = EthApp::new();
@@ -62,10 +64,12 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 use ledger_sdk_eth_app::EthApp;
 use ledger_sdk_eth_app::commands::eip712::SignEip712TypedData;
 use serde_json::json;
+use hidapi::HidApi;
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let transport = TransportNativeHID::new()?;
+    let hidapi = HidApi::new()?;
+    let transport = TransportNativeHID::new(hidapi)?;
     let eth_app = EthApp::new();
 
     // EIP-712 typed data

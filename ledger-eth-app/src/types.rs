@@ -463,6 +463,27 @@ impl Eip712FieldType {
             _ => None,
         }
     }
+
+    pub fn type_string(&self) -> String {
+        match self {
+            Eip712FieldType::Custom(name) => name.clone(),
+            Eip712FieldType::Int(size) => format!("int{}", *size as usize * 8),
+            Eip712FieldType::Uint(size) => format!("uint{}", *size as usize * 8),
+            Eip712FieldType::Address => "address".to_string(),
+            Eip712FieldType::Bool => "bool".to_string(),
+            Eip712FieldType::String => "string".to_string(),
+            Eip712FieldType::FixedBytes(size) => format!("bytes{}", size),
+            Eip712FieldType::DynamicBytes => "bytes".to_string(),
+        }
+    }
+
+    /// Get the type name for custom types
+    pub fn custom_type_name(&self) -> Option<&str> {
+        match self {
+            Eip712FieldType::Custom(name) => Some(name),
+            _ => None,
+        }
+    }
 }
 
 /// EIP-712 array level type
@@ -488,6 +509,13 @@ impl Eip712ArrayLevel {
         match self {
             Eip712ArrayLevel::Fixed(size) => Some(*size),
             Eip712ArrayLevel::Dynamic => None,
+        }
+    }
+
+    pub fn type_string(&self) -> String {
+        match self {
+            Eip712ArrayLevel::Dynamic => "[]".to_string(),
+            Eip712ArrayLevel::Fixed(size) => format!("[{}]", size),
         }
     }
 }
@@ -523,6 +551,22 @@ impl Eip712FieldDefinition {
     pub fn is_array(&self) -> bool {
         !self.array_levels.is_empty()
     }
+
+    pub fn is_primitive(&self) -> bool {
+        return !self.is_array() && !self.is_struct();
+    }
+
+    pub fn is_struct(&self) -> bool {
+        matches!(self.field_type, Eip712FieldType::Custom(_))
+    }
+
+    pub fn type_string(&self) -> String {
+        let mut type_str = self.field_type.type_string();
+        for level in &self.array_levels {
+            type_str.push_str(&level.type_string());
+        }
+        type_str
+    }
 }
 
 /// EIP-712 struct definition
@@ -533,6 +577,8 @@ pub struct Eip712StructDefinition {
     /// Struct fields
     pub fields: Vec<Eip712FieldDefinition>,
 }
+
+pub type Eip712StructDefinitions = HashMap<String, Vec<Eip712FieldDefinition>>;
 
 impl Eip712StructDefinition {
     /// Create a new struct definition
@@ -557,22 +603,28 @@ impl Eip712StructDefinition {
 }
 
 /// EIP-712 struct implementation value
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub struct Eip712FieldValue {
     /// Raw value data
     pub value: Vec<u8>,
+    /// Whether this data is array size
+    pub is_array_size: bool,
 }
 
 impl Eip712FieldValue {
     /// Create a new field value
     pub fn new(value: Vec<u8>) -> Self {
-        Eip712FieldValue { value }
+        Eip712FieldValue {
+            value,
+            is_array_size: false,
+        }
     }
 
     /// Create from a string value
     pub fn from_string(s: &str) -> Self {
         Eip712FieldValue {
             value: s.as_bytes().to_vec(),
+            is_array_size: false,
         }
     }
 
@@ -580,6 +632,7 @@ impl Eip712FieldValue {
     pub fn from_u256(value: &[u8; 32]) -> Self {
         Eip712FieldValue {
             value: value.to_vec(),
+            is_array_size: false,
         }
     }
 
@@ -587,6 +640,7 @@ impl Eip712FieldValue {
     pub fn from_address(address: &[u8; 20]) -> Self {
         Eip712FieldValue {
             value: address.to_vec(),
+            is_array_size: false,
         }
     }
 
@@ -594,6 +648,7 @@ impl Eip712FieldValue {
     pub fn from_bool(value: bool) -> Self {
         Eip712FieldValue {
             value: vec![if value { 1 } else { 0 }],
+            is_array_size: false,
         }
     }
 
@@ -601,6 +656,7 @@ impl Eip712FieldValue {
     pub fn from_uint(value: u64) -> Self {
         Eip712FieldValue {
             value: value.to_be_bytes().to_vec(),
+            is_array_size: false,
         }
     }
 
@@ -612,13 +668,17 @@ impl Eip712FieldValue {
         let copy_len = (bytes.len() - start).min(value_bytes.len());
         bytes[start..start + copy_len]
             .copy_from_slice(&value_bytes[value_bytes.len() - copy_len..]);
-        Eip712FieldValue { value: bytes }
+        Eip712FieldValue {
+            value: bytes,
+            is_array_size: false,
+        }
     }
 
     /// Create from a uint32 value (4 bytes)
     pub fn from_uint32(value: u32) -> Self {
         Eip712FieldValue {
             value: value.to_be_bytes().to_vec(),
+            is_array_size: false,
         }
     }
 
@@ -645,12 +705,18 @@ impl Eip712FieldValue {
             return Err("Address must be 20 bytes".to_string());
         }
 
-        Ok(Eip712FieldValue { value: bytes })
+        Ok(Eip712FieldValue {
+            value: bytes,
+            is_array_size: false,
+        })
     }
 
     /// Create a reference to a nested struct (empty value for struct references)
     pub fn from_struct() -> Self {
-        Eip712FieldValue { value: vec![] }
+        Eip712FieldValue {
+            value: vec![],
+            is_array_size: false,
+        }
     }
 
     /// Create from an int value with specific size
@@ -661,12 +727,18 @@ impl Eip712FieldValue {
         let copy_len = (bytes.len() - start).min(value_bytes.len());
         bytes[start..start + copy_len]
             .copy_from_slice(&value_bytes[value_bytes.len() - copy_len..]);
-        Eip712FieldValue { value: bytes }
+        Eip712FieldValue {
+            value: bytes,
+            is_array_size: false,
+        }
     }
 
     /// Create from bytes
     pub fn from_bytes(bytes: Vec<u8>) -> Self {
-        Eip712FieldValue { value: bytes }
+        Eip712FieldValue {
+            value: bytes,
+            is_array_size: false,
+        }
     }
 }
 

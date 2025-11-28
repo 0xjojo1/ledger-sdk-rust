@@ -126,6 +126,13 @@ where
 
         // Send each field value as FIELD type
         for value in struct_impl.values.iter() {
+            // send array size
+            if value.is_array_size {
+                let size = value.value[0];
+                Self::set_array_size(transport, size).await?;
+                continue;
+            }
+
             // Encode field value with a 2-byte big-endian length prefix
             let mut buffer = Vec::with_capacity(2 + value.value.len());
             buffer.extend_from_slice(&(value.value.len() as u16).to_be_bytes());

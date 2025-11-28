@@ -5,12 +5,13 @@
 //! This module provides a high-level API for EIP-712 signing that matches the viem interface,
 //! making it easy to work with standard typed data structures.
 
+use super::schema::*;
 use crate::commands::{Eip712StructDef, Eip712StructImpl, SignEip712Full};
 use crate::errors::{EthAppError, EthAppResult};
 use crate::types::{
     Eip712ArrayLevel, Eip712Domain, Eip712Field, Eip712FieldDefinition, Eip712FieldType,
-    Eip712FieldValue, Eip712Struct, Eip712StructDefinition, Eip712StructImplementation,
-    Eip712TypedData, Eip712Types,
+    Eip712FieldValue, Eip712Struct, Eip712StructDefinition, Eip712StructDefinitions,
+    Eip712StructImplementation, Eip712TypedData, Eip712Types,
 };
 use crate::utils::validate_bip32_path;
 use crate::{BipPath, Eip712Filtering, EthApp};
@@ -52,12 +53,29 @@ impl Eip712Converter {
 
         // Handle array types (e.g., "Person[]", "uint256[2]")
         if type_str.ends_with(']') {
+            let (base_type, _array_spec) = type_str
+                .split_once('[')
+                .ok_or_else(|| format!("Invalid array type format: {}", type_str))?;
+
+            let base_field_type = Self::parse_base_field_type(base_type)?;
+            return Ok(base_field_type);
+        }
+
+        Self::parse_base_field_type(type_str)
+    }
+
+    pub fn parse_array_levels(type_str: &str) -> Result<Vec<Eip712ArrayLevel>, String> {
+        let mut type_str = type_str.trim();
+        let mut array_levels = Vec::new();
+
+        // Handle array types (e.g., "Person[]", "uint256[2]")
+        while type_str.ends_with(']') {
             let (base_type, array_spec) = type_str
                 .rsplit_once('[')
                 .ok_or_else(|| format!("Invalid array type format: {}", type_str))?;
 
             let array_spec = array_spec.trim_end_matches(']');
-            let _array_level = if array_spec.is_empty() {
+            let array_level = if array_spec.is_empty() {
                 Eip712ArrayLevel::Dynamic
             } else {
                 let size: u8 = array_spec
@@ -66,11 +84,14 @@ impl Eip712Converter {
                 Eip712ArrayLevel::Fixed(size)
             };
 
-            let base_field_type = Self::parse_base_field_type(base_type)?;
-            return Ok(base_field_type);
+            array_levels.push(array_level);
+
+            type_str = base_type;
         }
 
-        Self::parse_base_field_type(type_str)
+        array_levels.reverse();
+
+        Ok(array_levels)
     }
 
     /// Parse base field type (non-array)
@@ -127,7 +148,13 @@ impl Eip712Converter {
 
             for field in &struct_def.fields {
                 let field_type = Self::parse_field_type(&field.r#type)?;
-                let field_def = Eip712FieldDefinition::new(field_type, field.name.clone());
+                let mut field_def = Eip712FieldDefinition::new(field_type, field.name.clone());
+
+                let array_levels = Self::parse_array_levels(&field.r#type)?;
+                for level in array_levels {
+                    field_def = field_def.with_array_level(level);
+                }
+
                 fields.push(field_def);
             }
 
@@ -318,27 +345,55 @@ impl Eip712Converter {
         Ok(full)
     }
 
+    pub fn build_raw_from_schema(
+        schema: &TypeSchema,
+        value: &serde_json::Value,
+    ) -> Result<Vec<Eip712FieldValue>, String> {
+        let vals = match schema {
+            TypeSchema::Primitive { name: _, ty } => {
+                vec![Self::convert_value_to_field_value(value, ty)?]
+            }
+            TypeSchema::Struct { fields } => {
+                if !value.is_object() {
+                    return Err("invalid value".to_string());
+                }
+                let inside_value = value.as_object().expect("success");
+                let mut res = vec![];
+                for f in fields {
+                    let f_value = inside_value.get(&f.name).expect("success");
+                    let mut f_res = Self::build_raw_from_schema(&f.ty, f_value)?;
+                    res.append(&mut f_res);
+                }
+                res
+            }
+            TypeSchema::Array { item } => {
+                if !value.is_array() {
+                    return Err("invalid value".to_string());
+                }
+                let inside_value = value.as_array().expect("success");
+                let mut res = vec![];
+                res.push(Eip712FieldValue {
+                    is_array_size: true,
+                    value: vec![inside_value.len() as u8],
+                });
+                for val in inside_value {
+                    let mut f_res = Self::build_raw_from_schema(item, val)?;
+                    res.append(&mut f_res);
+                }
+                res
+            }
+        };
+        Ok(vals)
+    }
+
     /// Convert message data to struct implementation
     pub fn convert_message_to_implementation(
         message: &Value,
         primary_type: &str,
-        types: &Eip712Types,
+        types: &Eip712StructDefinitions,
     ) -> Result<Eip712StructImplementation, String> {
-        let struct_def = types
-            .get(primary_type)
-            .ok_or_else(|| format!("Primary type '{}' not found in types", primary_type))?;
-
-        let mut values = Vec::new();
-
-        for field in &struct_def.fields {
-            let field_value = message
-                .get(&field.name)
-                .ok_or_else(|| format!("Field '{}' not found in message", field.name))?;
-
-            let field_type = Self::parse_field_type(&field.r#type)?;
-            let field_val = Self::convert_value_to_field_value(field_value, &field_type)?;
-            values.push(field_val);
-        }
+        let type_schema = build_schema(types, &primary_type.to_string())?;
+        let values = Self::build_raw_from_schema(&type_schema, message)?;
 
         Ok(Eip712StructImplementation {
             name: primary_type.to_string(),
@@ -513,6 +568,11 @@ where
         let struct_definitions = Eip712Converter::convert_types_to_definitions(&typed_data.types)
             .map_err(EthAppError::InvalidEip712Data)?;
 
+        let mut struct_definitions_map: Eip712StructDefinitions = Default::default();
+        for struct_def in struct_definitions.iter() {
+            struct_definitions_map.insert(struct_def.name.clone(), struct_def.fields.clone());
+        }
+
         // Send all struct definitions in deterministic order: alphabetical by name
         let mut defs_sorted = struct_definitions.clone();
         defs_sorted.sort_by(|a, b| a.name.cmp(&b.name));
@@ -555,7 +615,7 @@ where
         let struct_implementation = Eip712Converter::convert_message_to_implementation(
             &typed_data.message,
             &typed_data.primary_type,
-            &typed_data.types,
+            &struct_definitions_map,
         )
         .map_err(EthAppError::InvalidEip712Data)?;
 
@@ -579,5 +639,32 @@ where
 
         // Use the existing typed data signing method
         Self::sign_eip712_typed_data(transport, path, &typed_data).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Eip712ArrayLevel, Eip712Converter, Eip712FieldType};
+
+    #[test]
+    fn test_parse_field_type() {
+        let type_str = "uint256[][]";
+        let result = Eip712Converter::parse_field_type(type_str).expect("success");
+        assert_eq!(result, Eip712FieldType::Uint(32));
+    }
+
+    #[test]
+    fn test_parse_array_levels() {
+        let type_str = "uint256[][]";
+        let result = Eip712Converter::parse_array_levels(type_str).expect("success");
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0], Eip712ArrayLevel::Dynamic);
+        assert_eq!(result[1], Eip712ArrayLevel::Dynamic);
+
+        let type_str = "uint256[][2]";
+        let result = Eip712Converter::parse_array_levels(type_str).expect("success");
+        assert_eq!(result.len(), 2);
+        assert_eq!(result[0], Eip712ArrayLevel::Dynamic);
+        assert_eq!(result[1], Eip712ArrayLevel::Fixed(2));
     }
 }

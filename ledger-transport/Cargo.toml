@@ -12,4 +12,4 @@ authors = ["0xjojo1 <jojomemo5129@gmail.com>"]
 
 [dependencies]
 async-trait = "0.1.88"
-ledger-sdk-apdu = "0.0.1"
+ledger-sdk-apdu = { workspace = true }

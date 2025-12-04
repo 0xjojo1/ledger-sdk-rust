@@ -228,7 +228,7 @@ impl Eip712Converter {
     }
 
     /// Parse unsigned integer (uintN) from JSON number or string into minimal big-endian bytes (with range check)
-    fn parse_uint_to_min_be(value: &Value, size_bytes: u8) -> Result<Vec<u8>, String> {
+    pub fn parse_uint_to_min_be(value: &Value, size_bytes: u8) -> Result<Vec<u8>, String> {
         let bits: u32 = (size_bytes as u32) * 8;
         // Parse into BigUint
         let big: BigUint = if let Some(u) = value.as_u64() {
@@ -342,6 +342,14 @@ impl Eip712Converter {
                 full.remove(0);
             }
         }
+
+        // For negative numbers, padding sign byte to size_bytes
+        if big.sign() == Sign::Minus && full.len() < size_bytes as usize {
+            let mut pad = vec![0xff; size_bytes as usize - full.len()];
+            pad.extend_from_slice(full.as_slice());
+            full = pad;
+        }
+
         Ok(full)
     }
 
@@ -666,5 +674,20 @@ mod tests {
         assert_eq!(result.len(), 2);
         assert_eq!(result[0], Eip712ArrayLevel::Dynamic);
         assert_eq!(result[1], Eip712ArrayLevel::Fixed(2));
+    }
+
+    #[test]
+    fn test_int_encode() {
+        let val = serde_json::Value::String("-256".to_string());
+        let bytes = Eip712Converter::parse_int_to_min_be(&val, 32).expect("success");
+        assert_eq!(
+            bytes,
+            hex::decode("ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff00")
+                .unwrap()
+        );
+
+        let val = serde_json::Value::String("256".to_string());
+        let bytes = Eip712Converter::parse_int_to_min_be(&val, 32).expect("success");
+        assert_eq!(bytes, hex::decode("0100").unwrap());
     }
 }

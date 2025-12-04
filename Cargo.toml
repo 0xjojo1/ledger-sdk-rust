@@ -5,6 +5,7 @@ members = [
     "ledger-transport-hid",
     "ledger-device-base",
     "ledger-eth-app",
+    "ledger-cfx-app",
     "examples",
 ]
 resolver = "3"
@@ -14,4 +15,14 @@ default-members = [
     "ledger-transport-hid",
     "ledger-device-base",
     "ledger-eth-app",
+    "ledger-cfx-app",
 ]
+
+[workspace.dependencies]
+ledger-sdk-apdu = { path = "./ledger-apdu" }
+ledger-sdk-device-base = { path = "./ledger-device-base" }
+ledger-sdk-eth-app = { path = "./ledger-eth-app" }
+ledger-sdk-cfx-app = { path = "./ledger-cfx-app" }
+ledger-sdk-transport = { path = "./ledger-transport" }
+ledger-sdk-transport-hid = { path = "./ledger-transport-hid" }
+async-trait = "0.1"

@@ -19,7 +19,7 @@ hex = "0.4"
 serde_json = "1.0"
 
 # Local dependencies
-ledger-sdk-transport = "0.0.1"
-ledger-sdk-transport-hid = "0.0.1"
-ledger-sdk-eth-app = "0.0.1"
-ledger-sdk-apdu = "0.0.1"
+ledger-sdk-transport = { workspace = true }
+ledger-sdk-transport-hid = { workspace = true }
+ledger-sdk-eth-app = { workspace = true }
+ledger-sdk-apdu = { workspace = true }

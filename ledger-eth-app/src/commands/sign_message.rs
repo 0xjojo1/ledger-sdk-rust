@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use ledger_sdk_device_base::{App, AppExt};
 use ledger_sdk_transport::{APDUCommand, Exchange};
 
+use crate::commands::parse_signature_response;
 use crate::errors::{EthAppError, EthAppResult};
 use crate::instructions::{ins, length, p1_sign_message};
 use crate::types::{SignMessageParams, Signature};
@@ -115,22 +116,6 @@ where
         // Parse signature from final response
         parse_signature_response::<E::Error>(response.data())
     }
-}
-
-/// Parse signature response data
-fn parse_signature_response<E: std::error::Error>(data: &[u8]) -> EthAppResult<Signature, E> {
-    if data.len() != 65 {
-        return Err(EthAppError::InvalidResponseData(format!(
-            "Invalid signature response length: {} bytes (expected 65)",
-            data.len()
-        )));
-    }
-
-    let v = data[0];
-    let r = data[1..33].to_vec();
-    let s = data[33..65].to_vec();
-
-    Signature::new(v, r, s).map_err(|e| EthAppError::InvalidSignature(e))
 }
 
 #[cfg(test)]

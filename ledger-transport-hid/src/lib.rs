@@ -90,7 +90,7 @@ impl TransportNativeHID {
             buffer[5] = (idx & 0xFF) as u8;
             buffer[6..6 + chunk.len()].copy_from_slice(chunk);
 
-            info!("[{:3}] << {:}", buffer.len(), hex::encode(&buffer));
+            // info!("[{:3}] << {:}", buffer.len(), hex::encode(&buffer));
 
             let result = device.write(&buffer);
 
@@ -150,7 +150,11 @@ impl TransportNativeHID {
 
             let new_chunk = &buffer[rdr.position() as usize..end_p];
 
-            info!("[{:3}] << {:}", new_chunk.len(), hex::encode(new_chunk));
+            info!(
+                "Receive [{:3}] >> {:}",
+                new_chunk.len(),
+                hex::encode(new_chunk)
+            );
 
             apdu_answer.extend_from_slice(new_chunk);
 
@@ -171,6 +175,20 @@ impl TransportNativeHID {
         // Serialize once and log APDU hex before sending
         let serialized = command.serialize();
         Self::write_apdu(&device, LEDGER_CHANNEL, &serialized)?;
+
+        let _cla = serialized[0];
+        let ins = serialized[1];
+        let p1 = serialized[2];
+        let p2 = serialized[3];
+        let _len = serialized[4];
+        let data = &serialized[5..];
+        info!(
+            "APDU Command: INS={:02X} P1={:02X} P2={:02X} DATA= {}",
+            ins,
+            p1,
+            p2,
+            hex::encode(data)
+        );
 
         let mut answer = Vec::with_capacity(256);
         Self::read_apdu(&device, LEDGER_CHANNEL, &mut answer)?;

@@ -1,0 +1,11 @@
+[package]
+name = "ledger-sdk-cfx-app"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+ledger-sdk-transport = { workspace = true }
+ledger-sdk-device-base = { workspace = true }
+ledger-sdk-eth-app = { workspace = true }
+async-trait = { workspace = true }
+serde_json = "1.0"
